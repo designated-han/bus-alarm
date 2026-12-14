@@ -171,6 +171,19 @@
       el.textContent = msg;
     }
 
+    // 노선 검색창, 노선 목록, 정류장 목록 초기화 및 숨김
+    function clearSearchUI() {
+      document.getElementById('routeKeyword').value = '';
+      const routeList = document.getElementById('routeList');
+      routeList.innerHTML = '';
+      routeList.style.display = 'none';
+
+      document.getElementById('stationFilter').value = '';
+      document.getElementById('stationList').innerHTML = '';
+      document.getElementById('stationSection').style.display = 'none';
+      allStations = [];
+    }
+
     async function callApi(action, payload) {
       const res = await fetch(GAS_URL, {
         method: 'POST',
@@ -483,6 +496,7 @@
       try {
         const msg = await callApi('saveConfig', cfg);
         updateSummary();
+        clearSearchUI();
         showToast('✅ ' + (customMsg || msg));
       } catch (err) {
         showToast(err.message, true);
