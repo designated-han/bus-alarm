@@ -45,10 +45,10 @@
       background: #eff6ff; border: 1px solid #bfdbfe; color: #1e40af;
       border-radius: 10px; padding: 8px 10px; font-size: 13px; font-weight: 600; cursor: pointer;
     }
-    .preset-del {
+    .preset-btn {
       display: inline-flex; align-items: center; justify-content: center;
-      width: 18px; height: 18px; border-radius: 50%; background: #dbeafe; color: #1e3a8a;
-      font-size: 11px; font-weight: 700; margin-left: 2px;
+      width: 20px; height: 20px; border-radius: 50%; background: #dbeafe; color: #1e3a8a;
+      font-size: 11px; font-weight: 700;
     }
     .preset-empty { font-size: 12px; color: #888; }
   </style>
@@ -78,6 +78,7 @@
         <div id="presetList" class="preset-wrap">
           <span class="preset-empty">자주 쓰는 출근/퇴근 설정을 저장해 원터치로 전환하세요.</span>
         </div>
+        <div class="hint">* 수정: 프리셋 선택 후 아래 설정을 바꾸고 해당 프리셋의 <b>✎</b> 버튼을 누르세요.</div>
       </div>
 
       <div class="card">
@@ -226,7 +227,8 @@
       wrap.innerHTML = presets.map((p, idx) => `
         <div class="preset-chip" onclick="applyPreset(${idx})">
           <span>${p.label} (${p.routeName}번)</span>
-          <span class="preset-del" onclick="deletePreset(event, ${idx})">×</span>
+          <span class="preset-btn" title="현재 설정으로 수정" onclick="editPreset(event, ${idx})">✎</span>
+          <span class="preset-btn" title="삭제" onclick="deletePreset(event, ${idx})">×</span>
         </div>
       `).join('');
     }
@@ -252,6 +254,34 @@
       });
       renderPresets();
       doSave('프리셋이 저장되었습니다.');
+    }
+
+    function editPreset(e, idx) {
+      e.stopPropagation();
+      if (!state.routeId || !state.stationSeq) {
+        showToast('먼저 노선과 정류장을 선택한 뒤 수정해 주세요.', true);
+        return;
+      }
+      const p = presets[idx];
+      if (!p) return;
+      const newLabel = prompt(
+        '프리셋 이름을 수정하거나 그대로 확인을 누르세요.\n(현재 화면의 노선·정류장·시간 설정으로 덮어씁니다)',
+        p.label
+      );
+      if (!newLabel || !newLabel.trim()) return;
+
+      presets[idx] = {
+        label: newLabel.trim(),
+        routeId: state.routeId,
+        routeName: state.routeName,
+        stationSeq: state.stationSeq,
+        stationName: state.stationName,
+        startTime: document.getElementById('startTime').value,
+        endTime: document.getElementById('endTime').value,
+        weekdaysOnly: document.getElementById('weekdaysOnly').checked
+      };
+      renderPresets();
+      doSave(`[${newLabel.trim()}] 프리셋이 수정되었습니다.`);
     }
 
     function applyPreset(idx) {
