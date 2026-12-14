@@ -1,0 +1,441 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+  <title>버스 출발 알람 설정</title>
+  <style>
+    * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "Pretendard", sans-serif; }
+    body { margin: 0; padding: 16px; background: #f4f6f9; color: #222; -webkit-tap-highlight-color: transparent; }
+    .container { max-width: 520px; margin: 0 auto; }
+    h2 { margin: 0 0 16px; font-size: 20px; }
+    .card { background: #fff; border-radius: 14px; padding: 16px; margin-bottom: 14px; box-shadow: 0 2px 8px rgba(0,0,0,0.06); }
+    .card h3 { margin: 0 0 12px; font-size: 15px; color: #333; display: flex; justify-content: space-between; align-items: center; }
+    label { display: block; font-size: 12px; color: #666; margin: 8px 0 4px; font-weight: 600; }
+    input[type="text"], input[type="password"], input[type="time"] {
+      width: 100%; padding: 10px 12px; border: 1px solid #ddd; border-radius: 8px; font-size: 14px;
+    }
+    .row { display: flex; gap: 8px; align-items: center; }
+    .row > * { flex: 1; }
+    button {
+      padding: 10px 14px; border: none; border-radius: 8px; font-size: 14px; font-weight: 600;
+      cursor: pointer; background: #2563eb; color: #fff; white-space: nowrap;
+    }
+    button.secondary { background: #e5e7eb; color: #222; }
+    button.small { padding: 6px 10px; font-size: 12px; }
+    button.save-btn { width: 100%; padding: 14px; font-size: 16px; background: #16a34a; margin-top: 6px; }
+    .list-box { max-height: 220px; overflow-y: auto; border: 1px solid #eee; border-radius: 8px; margin-top: 8px; }
+    .list-item { padding: 10px 12px; border-bottom: 1px solid #f1f1f1; cursor: pointer; font-size: 13px; }
+    .list-item:hover { background: #eff6ff; }
+    .list-item.selected { background: #dbeafe; font-weight: 700; color: #1d4ed8; }
+    .badge { display: inline-block; padding: 2px 6px; border-radius: 4px; font-size: 11px; background: #f3f4f6; color: #555; margin-left: 6px; }
+    .turn-badge { background: #fef3c7; color: #b45309; }
+    .status-pill { display: inline-block; padding: 4px 10px; border-radius: 20px; font-size: 12px; font-weight: 700; }
+    .status-on { background: #dcfce7; color: #15803d; }
+    .status-off { background: #fee2e2; color: #b91c1c; }
+    .selected-summary { background: #f8fafc; padding: 10px 12px; border-radius: 8px; font-size: 13px; border-left: 4px solid #2563eb; margin-bottom: 10px; line-height: 1.5; }
+    .check-row { display: flex; align-items: center; gap: 8px; margin-top: 10px; font-size: 14px; }
+    .check-row input { width: 18px; height: 18px; }
+    .hint { font-size: 11px; color: #777; margin-top: 4px; }
+    #toast { text-align: center; font-size: 13px; color: #1d4ed8; margin-top: 10px; min-height: 18px; font-weight: 600; }
+    .preset-wrap { display: flex; flex-wrap: wrap; gap: 8px; }
+    .preset-chip {
+      display: inline-flex; align-items: center; gap: 6px;
+      background: #eff6ff; border: 1px solid #bfdbfe; color: #1e40af;
+      border-radius: 10px; padding: 8px 10px; font-size: 13px; font-weight: 600; cursor: pointer;
+    }
+    .preset-del {
+      display: inline-flex; align-items: center; justify-content: center;
+      width: 18px; height: 18px; border-radius: 50%; background: #dbeafe; color: #1e3a8a;
+      font-size: 11px; font-weight: 700; margin-left: 2px;
+    }
+    .preset-empty { font-size: 12px; color: #888; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="row" style="justify-content: space-between; margin-bottom: 12px;">
+      <h2 style="margin:0;">🚌 버스 출발 알람 설정</h2>
+      <span id="statusBadge" class="status-pill status-off" style="flex:0;">꺼짐</span>
+    </div>
+
+    <!-- PIN 잠금 카드 (최초 1회 입력 후 기기에 자동 저장) -->
+    <div class="card" id="pinCard">
+      <h3>🔒 접속 비밀번호 (PIN)</h3>
+      <div class="row">
+        <input type="password" id="pinInput" placeholder="Code.gs에 설정한 비밀번호 입력" onkeydown="if(event.key==='Enter') unlockWithPin()">
+        <button style="flex:0;" onclick="unlockWithPin()">연결</button>
+      </div>
+      <div class="hint">* 한 번 연결하면 이 휴대폰에 기억되어 다음부터는 바로 열립니다.</div>
+    </div>
+
+    <div id="mainApp" style="display:none;">
+      <div class="card">
+        <h3>
+          <span>⚡ 빠른 전환 프리셋</span>
+          <button class="secondary small" onclick="addCurrentAsPreset()">+ 현재 설정 저장</button>
+        </h3>
+        <div id="presetList" class="preset-wrap">
+          <span class="preset-empty">자주 쓰는 출근/퇴근 설정을 저장해 원터치로 전환하세요.</span>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3>1. API 및 텔레그램 연결</h3>
+        <label>공공데이터포털 인증키</label>
+        <input type="password" id="apiKey" placeholder="Encoding 또는 Decoding 키 입력">
+
+        <label>텔레그램 봇 토큰 (BotFather 발급)</label>
+        <input type="password" id="tgToken" placeholder="123456789:ABCdef...">
+
+        <label>텔레그램 Chat ID</label>
+        <div class="row">
+          <input type="text" id="tgChatId" placeholder="자동 찾기 버튼 클릭 또는 직접 입력">
+          <button class="secondary" style="flex:0;" onclick="findChatId()">자동 찾기</button>
+          <button class="secondary" style="flex:0;" onclick="testTelegram()">테스트</button>
+        </div>
+        <div class="hint">* 만든 봇에게 아무 메시지나 1번 보낸 뒤 [자동 찾기]를 누르면 바로 채워집니다.</div>
+      </div>
+
+      <div class="card">
+        <h3>2. 노선버스 및 정류장 선택</h3>
+        <div id="summaryBox" class="selected-summary">선택된 노선/정류장이 없습니다.</div>
+
+        <label>버스 번호 검색 (예: 3201, 1113)</label>
+        <div class="row">
+          <input type="text" id="routeKeyword" placeholder="버스 번호 입력" onkeydown="if(event.key==='Enter') doSearchRoutes()">
+          <button style="flex:0;" onclick="doSearchRoutes()">검색</button>
+        </div>
+        <div id="routeList" class="list-box" style="display:none;"></div>
+
+        <div id="stationSection" style="display:none; margin-top: 12px;">
+          <label>정류장 필터 (이름으로 빠르게 찾기)</label>
+          <input type="text" id="stationFilter" placeholder="정류장 이름 입력..." oninput="debouncedRenderStations()">
+          <div id="stationList" class="list-box"></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3>3. 감시 시간대 및 작동 여부</h3>
+        <div class="row">
+          <div>
+            <label>시작 시간</label>
+            <input type="time" id="startTime" value="07:00">
+          </div>
+          <div>
+            <label>종료 시간</label>
+            <input type="time" id="endTime" value="09:00">
+          </div>
+        </div>
+        <div class="check-row">
+          <input type="checkbox" id="weekdaysOnly" checked>
+          <span>평일(월~금)에만 감시</span>
+        </div>
+        <div class="check-row">
+          <input type="checkbox" id="enabled">
+          <span><b>알람 활성화 (1분마다 자동 감시)</b></span>
+        </div>
+      </div>
+
+      <button class="save-btn" onclick="doSave()">설정 저장 및 적용</button>
+    </div>
+
+    <div id="toast"></div>
+  </div>
+
+  <script>
+    // ★ 1단계에서 복사한 Google Apps Script 웹 앱 URL을 아래 따옴표 안에 넣으세요
+    const GAS_URL = 'https://script.google.com/macros/s/AKfycbzNhIBgKeZrwxOD83epp7cUyD0RJrjD92bQ7CV335e5mU1dZHjEPnbPrk6wtpoBEsWl/exec';
+
+    const CACHE_KEY = 'bus_alarm_cfg_gh_v1';
+    const PIN_KEY = 'bus_alarm_pin_v1';
+    let currentPin = localStorage.getItem(PIN_KEY) || '';
+    let state = { routeId: '', routeName: '', stationSeq: 0, stationName: '' };
+    let presets = [];
+    let allStations = [];
+    let filterTimer = null;
+
+    function showToast(msg, isErr) {
+      const el = document.getElementById('toast');
+      el.style.color = isErr ? '#dc2626' : '#1d4ed8';
+      el.textContent = msg;
+    }
+
+    async function callApi(action, payload) {
+      const res = await fetch(GAS_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify({ pin: currentPin, action: action, payload: payload || {} })
+      });
+      const json = await res.json();
+      if (!json.ok) throw new Error(json.error || '요청 처리 실패');
+      return json.data;
+    }
+
+    function applyConfigToUI(cfg) {
+      if (!cfg) return;
+      document.getElementById('apiKey').value = cfg.apiKey || '';
+      document.getElementById('tgToken').value = cfg.tgToken || '';
+      document.getElementById('tgChatId').value = cfg.tgChatId || '';
+      document.getElementById('startTime').value = cfg.startTime || '07:00';
+      document.getElementById('endTime').value = cfg.endTime || '09:00';
+      document.getElementById('weekdaysOnly').checked = cfg.weekdaysOnly !== false;
+      document.getElementById('enabled').checked = !!cfg.enabled;
+      state = {
+        routeId: cfg.routeId || '',
+        routeName: cfg.routeName || '',
+        stationSeq: cfg.stationSeq || 0,
+        stationName: cfg.stationName || ''
+      };
+      presets = Array.isArray(cfg.presets) ? cfg.presets : [];
+      updateSummary();
+      renderPresets();
+    }
+
+    function updateSummary() {
+      const box = document.getElementById('summaryBox');
+      if (state.routeName && state.stationName) {
+        box.innerHTML = `<b>${state.routeName}번</b> 버스<br>정류장: <b>${state.stationName}</b> (${state.stationSeq}번 순번)`;
+      } else if (state.routeName) {
+        box.innerHTML = `<b>${state.routeName}번</b> 선택됨 — 아래에서 정류장을 선택하세요.`;
+      } else {
+        box.textContent = '선택된 노선/정류장이 없습니다.';
+      }
+      const badge = document.getElementById('statusBadge');
+      const isOn = document.getElementById('enabled').checked;
+      badge.textContent = isOn ? '감시 중' : '꺼짐';
+      badge.className = 'status-pill ' + (isOn ? 'status-on' : 'status-off');
+    }
+
+    function renderPresets() {
+      const wrap = document.getElementById('presetList');
+      if (!presets.length) {
+        wrap.innerHTML = '<span class="preset-empty">자주 쓰는 출근/퇴근 설정을 저장해 원터치로 전환하세요.</span>';
+        return;
+      }
+      wrap.innerHTML = presets.map((p, idx) => `
+        <div class="preset-chip" onclick="applyPreset(${idx})">
+          <span>${p.label} (${p.routeName}번)</span>
+          <span class="preset-del" onclick="deletePreset(event, ${idx})">×</span>
+        </div>
+      `).join('');
+    }
+
+    function addCurrentAsPreset() {
+      if (!state.routeId || !state.stationSeq) {
+        showToast('먼저 노선과 정류장을 선택한 뒤 프리셋으로 저장해 주세요.', true);
+        return;
+      }
+      const defaultName = presets.length === 0 ? '출근' : (presets.length === 1 ? '퇴근' : state.routeName + '번');
+      const label = prompt('프리셋 이름을 입력하세요 (예: 출근, 퇴근):', defaultName);
+      if (!label || !label.trim()) return;
+
+      presets.push({
+        label: label.trim(),
+        routeId: state.routeId,
+        routeName: state.routeName,
+        stationSeq: state.stationSeq,
+        stationName: state.stationName,
+        startTime: document.getElementById('startTime').value,
+        endTime: document.getElementById('endTime').value,
+        weekdaysOnly: document.getElementById('weekdaysOnly').checked
+      });
+      renderPresets();
+      doSave('프리셋이 저장되었습니다.');
+    }
+
+    function applyPreset(idx) {
+      const p = presets[idx];
+      if (!p) return;
+      state = {
+        routeId: p.routeId,
+        routeName: p.routeName,
+        stationSeq: p.stationSeq,
+        stationName: p.stationName
+      };
+      document.getElementById('startTime').value = p.startTime || '07:00';
+      document.getElementById('endTime').value = p.endTime || '09:00';
+      document.getElementById('weekdaysOnly').checked = p.weekdaysOnly !== false;
+      document.getElementById('enabled').checked = true;
+      updateSummary();
+      doSave(`[${p.label}] 프리셋으로 전환 및 저장되었습니다.`);
+    }
+
+    function deletePreset(e, idx) {
+      e.stopPropagation();
+      presets.splice(idx, 1);
+      renderPresets();
+      doSave('프리셋이 삭제되었습니다.');
+    }
+
+    async function loadFromServer() {
+      try {
+        const cfg = await callApi('getConfig');
+        document.getElementById('pinCard').style.display = 'none';
+        document.getElementById('mainApp').style.display = 'block';
+        applyConfigToUI(cfg);
+        localStorage.setItem(CACHE_KEY, JSON.stringify(cfg));
+        localStorage.setItem(PIN_KEY, currentPin);
+        showToast('');
+      } catch (err) {
+        document.getElementById('pinCard').style.display = 'block';
+        document.getElementById('mainApp').style.display = 'none';
+        showToast(err.message, true);
+      }
+    }
+
+    function unlockWithPin() {
+      const val = document.getElementById('pinInput').value.trim();
+      if (!val) {
+        showToast('비밀번호를 입력해 주세요.', true);
+        return;
+      }
+      currentPin = val;
+      showToast('서버 연결 중...');
+      loadFromServer();
+    }
+
+    // 앱 시작 시 캐시 즉시 로드 후 백그라운드 동기화
+    if (currentPin) {
+      document.getElementById('pinCard').style.display = 'none';
+      document.getElementById('mainApp').style.display = 'block';
+      try {
+        const cached = localStorage.getItem(CACHE_KEY);
+        if (cached) applyConfigToUI(JSON.parse(cached));
+      } catch (e) {}
+      loadFromServer();
+    }
+
+    document.getElementById('enabled').addEventListener('change', updateSummary);
+
+    async function findChatId() {
+      const token = document.getElementById('tgToken').value.trim();
+      showToast('Chat ID 조회 중...');
+      try {
+        const chatId = await callApi('fetchTelegramChatId', { token });
+        document.getElementById('tgChatId').value = chatId;
+        showToast('✅ Chat ID를 찾았습니다: ' + chatId);
+      } catch (err) {
+        showToast(err.message, true);
+      }
+    }
+
+    async function testTelegram() {
+      const token = document.getElementById('tgToken').value.trim();
+      const chatId = document.getElementById('tgChatId').value.trim();
+      showToast('텔레그램 테스트 알림 전송 중...');
+      try {
+        const msg = await callApi('sendTestTelegram', { token, chatId });
+        showToast('✅ ' + msg);
+      } catch (err) {
+        showToast(err.message, true);
+      }
+    }
+
+    async function doSearchRoutes() {
+      const apiKey = document.getElementById('apiKey').value.trim();
+      const keyword = document.getElementById('routeKeyword').value.trim();
+      showToast('노선 검색 중...');
+      try {
+        const routes = await callApi('searchRoutes', { apiKey, keyword });
+        const box = document.getElementById('routeList');
+        box.style.display = 'block';
+        if (!routes.length) {
+          box.innerHTML = '<div class="list-item">검색 결과가 없습니다.</div>';
+          showToast('');
+          return;
+        }
+        box.innerHTML = routes.map(r => `
+          <div class="list-item" onclick="selectRoute('${r.routeId}', '${r.routeName}')">
+            <b>${r.routeName}번</b>
+            <span class="badge">${r.regionName}</span>
+            <span class="badge">${r.routeTypeName}</span>
+          </div>
+        `).join('');
+        showToast(`${routes.length}개 노선을 찾았습니다.`);
+      } catch (err) {
+        showToast(err.message, true);
+      }
+    }
+
+    async function selectRoute(routeId, routeName) {
+      state.routeId = routeId;
+      state.routeName = routeName;
+      state.stationSeq = 0;
+      state.stationName = '';
+      updateSummary();
+
+      const apiKey = document.getElementById('apiKey').value.trim();
+      showToast('정류장 목록 불러오는 중...');
+      try {
+        allStations = await callApi('getStations', { apiKey, routeId });
+        document.getElementById('stationSection').style.display = 'block';
+        document.getElementById('stationFilter').value = '';
+        renderStations();
+        showToast('출발 알림을 받을 정류장을 선택하세요.');
+      } catch (err) {
+        showToast(err.message, true);
+      }
+    }
+
+    function debouncedRenderStations() {
+      clearTimeout(filterTimer);
+      filterTimer = setTimeout(renderStations, 200);
+    }
+
+    function renderStations() {
+      const q = document.getElementById('stationFilter').value.trim().toLowerCase();
+      const filtered = allStations.filter(s =>
+        s.stationName.toLowerCase().includes(q) || s.mobileNo.includes(q)
+      );
+      const box = document.getElementById('stationList');
+      box.innerHTML = filtered.map(s => `
+        <div class="list-item ${state.stationSeq === s.stationSeq ? 'selected' : ''}"
+             onclick="selectStation(${s.stationSeq}, '${s.stationName.replace(/'/g, "\\'")}')">
+          <b>${s.stationSeq}.</b> ${s.stationName}
+          ${s.mobileNo ? `<span class="badge">${s.mobileNo}</span>` : ''}
+          ${s.turnYn ? `<span class="badge turn-badge">회차</span>` : ''}
+        </div>
+      `).join('');
+    }
+
+    function selectStation(seq, name) {
+      state.stationSeq = seq;
+      state.stationName = name;
+      updateSummary();
+      renderStations();
+    }
+
+    async function doSave(customMsg) {
+      const cfg = {
+        apiKey: document.getElementById('apiKey').value.trim(),
+        tgToken: document.getElementById('tgToken').value.trim(),
+        tgChatId: document.getElementById('tgChatId').value.trim(),
+        routeId: state.routeId,
+        routeName: state.routeName,
+        stationSeq: state.stationSeq,
+        stationName: state.stationName,
+        startTime: document.getElementById('startTime').value,
+        endTime: document.getElementById('endTime').value,
+        weekdaysOnly: document.getElementById('weekdaysOnly').checked,
+        enabled: document.getElementById('enabled').checked,
+        presets: presets
+      };
+      if (cfg.enabled && (!cfg.apiKey || !cfg.tgToken || !cfg.tgChatId || !cfg.routeId || !cfg.stationSeq)) {
+        showToast('인증키, 텔레그램 정보, 노선, 정류장을 모두 입력해 주세요.', true);
+        return;
+      }
+      try { localStorage.setItem(CACHE_KEY, JSON.stringify(cfg)); } catch (e) {}
+
+      showToast('저장 및 트리거 적용 중...');
+      try {
+        const msg = await callApi('saveConfig', cfg);
+        updateSummary();
+        showToast('✅ ' + (customMsg || msg));
+      } catch (err) {
+        showToast(err.message, true);
+      }
+    }
+  </script>
+</body>
+</html>
