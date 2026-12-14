@@ -23,7 +23,8 @@
     }
     button.secondary { background: #e5e7eb; color: #222; }
     button.small { padding: 6px 10px; font-size: 12px; }
-    button.save-btn { width: 100%; padding: 14px; font-size: 16px; background: #16a34a; margin-top: 6px; }
+    button.save-btn { width: 100%; padding: 14px; font-size: 15px; background: #16a34a; margin-top: 6px; }
+    button.sub-save-btn { width: 100%; padding: 12px; font-size: 14px; background: #eff6ff; color: #1d4ed8; border: 1px solid #bfdbfe; margin-top: 8px; }
     .list-box { max-height: 220px; overflow-y: auto; border: 1px solid #eee; border-radius: 8px; margin-top: 8px; }
     .list-item { padding: 10px 12px; border-bottom: 1px solid #f1f1f1; cursor: pointer; font-size: 13px; }
     .list-item:hover { background: #eff6ff; }
@@ -42,15 +43,24 @@
     .preset-wrap { display: flex; flex-wrap: wrap; gap: 8px; }
     .preset-chip {
       display: inline-flex; align-items: center; gap: 6px;
-      background: #eff6ff; border: 1px solid #bfdbfe; color: #1e40af;
+      background: #f8fafc; border: 1px solid #cbd5e1; color: #334155;
       border-radius: 10px; padding: 8px 10px; font-size: 13px; font-weight: 600; cursor: pointer;
     }
-    .preset-btn {
+    .preset-chip.active {
+      background: #2563eb; border-color: #2563eb; color: #fff;
+    }
+    .preset-del {
       display: inline-flex; align-items: center; justify-content: center;
-      width: 20px; height: 20px; border-radius: 50%; background: #dbeafe; color: #1e3a8a;
-      font-size: 11px; font-weight: 700;
+      width: 18px; height: 18px; border-radius: 50%; background: rgba(0,0,0,0.1); color: inherit;
+      font-size: 11px; font-weight: 700; margin-left: 2px;
     }
     .preset-empty { font-size: 12px; color: #888; }
+    .action-mode-bar {
+      font-size: 12px; color: #475569; background: #e2e8f0; border-radius: 8px;
+      padding: 8px 12px; margin-bottom: 6px; display: flex; justify-content: space-between; align-items: center;
+    }
+    .action-mode-bar b { color: #1d4ed8; }
+    .action-mode-bar a { color: #475569; text-decoration: underline; cursor: pointer; font-size: 11px; }
   </style>
 </head>
 <body>
@@ -73,12 +83,11 @@
       <div class="card">
         <h3>
           <span>⚡ 빠른 전환 프리셋</span>
-          <button class="secondary small" onclick="addCurrentAsPreset()">+ 현재 설정 저장</button>
         </h3>
         <div id="presetList" class="preset-wrap">
-          <span class="preset-empty">자주 쓰는 출근/퇴근 설정을 저장해 원터치로 전환하세요.</span>
+          <span class="preset-empty">자주 쓰는 출근/퇴근 설정을 아래에서 프리셋으로 저장하세요.</span>
         </div>
-        <div class="hint">* 수정: 프리셋 선택 후 아래 설정을 바꾸고 해당 프리셋의 <b>✎</b> 버튼을 누르세요.</div>
+        <div class="hint">* 프리셋을 누르면 즉시 전환되며, 아래에서 수정 후 하단 버튼으로 바로 덮어쓸 수 있습니다.</div>
       </div>
 
       <div class="card">
@@ -147,7 +156,13 @@
         </div>
       </div>
 
-      <button class="save-btn" onclick="doSave()">설정 저장 및 적용</button>
+      <!-- 하단 직관적 저장/수정 영역 -->
+      <div id="actionModeBar" class="action-mode-bar" style="display:none;">
+        <span id="actionModeText"></span>
+        <a onclick="clearActivePreset()">선택 해제</a>
+      </div>
+      <button id="mainSaveBtn" class="save-btn" onclick="doPrimarySave()">💾 설정 저장 및 적용</button>
+      <button id="newPresetBtn" class="sub-save-btn" onclick="addCurrentAsPreset()">+ 새 프리셋으로 저장</button>
     </div>
 
     <div id="toast"></div>
@@ -162,6 +177,7 @@
     let currentPin = localStorage.getItem(PIN_KEY) || '';
     let state = { routeId: '', routeName: '', stationSeq: 0, stationName: '' };
     let presets = [];
+    let activePresetIdx = null;
     let allStations = [];
     let filterTimer = null;
 
@@ -171,7 +187,6 @@
       el.textContent = msg;
     }
 
-    // 노선 검색창, 노선 목록, 정류장 목록 초기화 및 숨김
     function clearSearchUI() {
       document.getElementById('routeKeyword').value = '';
       const routeList = document.getElementById('routeList');
@@ -195,6 +210,21 @@
       return json.data;
     }
 
+    // 현재 설정과 일치하는 프리셋 자동 감지
+    function detectActivePreset() {
+      const st = document.getElementById('startTime').value;
+      const et = document.getElementById('endTime').value;
+      const wd = document.getElementById('weekdaysOnly').checked;
+      const found = presets.findIndex(p =>
+        String(p.routeId) === String(state.routeId) &&
+        Number(p.stationSeq) === Number(state.stationSeq) &&
+        (p.startTime || '07:00') === st &&
+        (p.endTime || '09:00') === et &&
+        (p.weekdaysOnly !== false) === wd
+      );
+      activePresetIdx = found >= 0 ? found : null;
+    }
+
     function applyConfigToUI(cfg) {
       if (!cfg) return;
       document.getElementById('apiKey').value = cfg.apiKey || '';
@@ -212,8 +242,10 @@
         stationName: cfg.stationName || ''
       };
       presets = Array.isArray(cfg.presets) ? cfg.presets : [];
+      detectActivePreset();
       updateSummary();
       renderPresets();
+      updateActionButtons();
     }
 
     function updateSummary() {
@@ -231,28 +263,80 @@
       badge.className = 'status-pill ' + (isOn ? 'status-on' : 'status-off');
     }
 
+    // 하단 버튼 및 모드 표시 갱신
+    function updateActionButtons() {
+      const modeBar = document.getElementById('actionModeBar');
+      const modeText = document.getElementById('actionModeText');
+      const mainBtn = document.getElementById('mainSaveBtn');
+      const newBtn = document.getElementById('newPresetBtn');
+
+      if (activePresetIdx !== null && presets[activePresetIdx]) {
+        const label = presets[activePresetIdx].label;
+        modeBar.style.display = 'flex';
+        modeText.innerHTML = `현재 <b>[${label}]</b> 프리셋 편집 중`;
+        mainBtn.textContent = `💾 '${label}' 프리셋 수정 및 적용`;
+        newBtn.textContent = '+ 새 프리셋으로 추가';
+      } else {
+        modeBar.style.display = 'none';
+        mainBtn.textContent = '💾 설정 저장 및 적용';
+        newBtn.textContent = '+ 새 프리셋으로 저장';
+      }
+    }
+
+    function clearActivePreset() {
+      activePresetIdx = null;
+      renderPresets();
+      updateActionButtons();
+      showToast('프리셋 선택이 해제되었습니다.');
+    }
+
     function renderPresets() {
       const wrap = document.getElementById('presetList');
       if (!presets.length) {
-        wrap.innerHTML = '<span class="preset-empty">자주 쓰는 출근/퇴근 설정을 저장해 원터치로 전환하세요.</span>';
+        wrap.innerHTML = '<span class="preset-empty">자주 쓰는 출근/퇴근 설정을 아래에서 프리셋으로 저장하세요.</span>';
         return;
       }
       wrap.innerHTML = presets.map((p, idx) => `
-        <div class="preset-chip" onclick="applyPreset(${idx})">
+        <div class="preset-chip ${activePresetIdx === idx ? 'active' : ''}" onclick="applyPreset(${idx})">
           <span>${p.label} (${p.routeName}번)</span>
-          <span class="preset-btn" title="현재 설정으로 수정" onclick="editPreset(event, ${idx})">✎</span>
-          <span class="preset-btn" title="삭제" onclick="deletePreset(event, ${idx})">×</span>
+          <span class="preset-del" title="삭제" onclick="deletePreset(event, ${idx})">×</span>
         </div>
       `).join('');
     }
 
+    // 하단 초록색 메인 버튼 동작 (프리셋 선택 시 수정+적용, 미선택 시 일반 저장+적용)
+    function doPrimarySave() {
+      if (activePresetIdx !== null && presets[activePresetIdx]) {
+        if (!state.routeId || !state.stationSeq) {
+          showToast('노선과 정류장을 먼저 선택해 주세요.', true);
+          return;
+        }
+        const label = presets[activePresetIdx].label;
+        presets[activePresetIdx] = {
+          label: label,
+          routeId: state.routeId,
+          routeName: state.routeName,
+          stationSeq: state.stationSeq,
+          stationName: state.stationName,
+          startTime: document.getElementById('startTime').value,
+          endTime: document.getElementById('endTime').value,
+          weekdaysOnly: document.getElementById('weekdaysOnly').checked
+        };
+        renderPresets();
+        doSave(`[${label}] 프리셋이 수정 및 적용되었습니다.`);
+      } else {
+        doSave();
+      }
+    }
+
+    // 하단 보조 버튼 동작 (신규 프리셋 추가 + 적용)
     function addCurrentAsPreset() {
       if (!state.routeId || !state.stationSeq) {
         showToast('먼저 노선과 정류장을 선택한 뒤 프리셋으로 저장해 주세요.', true);
         return;
       }
       const defaultName = presets.length === 0 ? '출근' : (presets.length === 1 ? '퇴근' : state.routeName + '번');
-      const label = prompt('프리셋 이름을 입력하세요 (예: 출근, 퇴근):', defaultName);
+      const label = prompt('새 프리셋 이름을 입력하세요 (예: 출근, 퇴근):', defaultName);
       if (!label || !label.trim()) return;
 
       presets.push({
@@ -265,41 +349,16 @@
         endTime: document.getElementById('endTime').value,
         weekdaysOnly: document.getElementById('weekdaysOnly').checked
       });
+      activePresetIdx = presets.length - 1;
       renderPresets();
-      doSave('프리셋이 저장되었습니다.');
-    }
-
-    function editPreset(e, idx) {
-      e.stopPropagation();
-      if (!state.routeId || !state.stationSeq) {
-        showToast('먼저 노선과 정류장을 선택한 뒤 수정해 주세요.', true);
-        return;
-      }
-      const p = presets[idx];
-      if (!p) return;
-      const newLabel = prompt(
-        '프리셋 이름을 수정하거나 그대로 확인을 누르세요.\n(현재 화면의 노선·정류장·시간 설정으로 덮어씁니다)',
-        p.label
-      );
-      if (!newLabel || !newLabel.trim()) return;
-
-      presets[idx] = {
-        label: newLabel.trim(),
-        routeId: state.routeId,
-        routeName: state.routeName,
-        stationSeq: state.stationSeq,
-        stationName: state.stationName,
-        startTime: document.getElementById('startTime').value,
-        endTime: document.getElementById('endTime').value,
-        weekdaysOnly: document.getElementById('weekdaysOnly').checked
-      };
-      renderPresets();
-      doSave(`[${newLabel.trim()}] 프리셋이 수정되었습니다.`);
+      updateActionButtons();
+      doSave(`[${label.trim()}] 새 프리셋이 저장 및 적용되었습니다.`);
     }
 
     function applyPreset(idx) {
       const p = presets[idx];
       if (!p) return;
+      activePresetIdx = idx;
       state = {
         routeId: p.routeId,
         routeName: p.routeName,
@@ -311,13 +370,21 @@
       document.getElementById('weekdaysOnly').checked = p.weekdaysOnly !== false;
       document.getElementById('enabled').checked = true;
       updateSummary();
-      doSave(`[${p.label}] 프리셋으로 전환 및 저장되었습니다.`);
+      renderPresets();
+      updateActionButtons();
+      doSave(`[${p.label}] 프리셋으로 전환 및 적용되었습니다.`);
     }
 
     function deletePreset(e, idx) {
       e.stopPropagation();
       presets.splice(idx, 1);
+      if (activePresetIdx === idx) {
+        activePresetIdx = null;
+      } else if (activePresetIdx !== null && activePresetIdx > idx) {
+        activePresetIdx--;
+      }
       renderPresets();
+      updateActionButtons();
       doSave('프리셋이 삭제되었습니다.');
     }
 
